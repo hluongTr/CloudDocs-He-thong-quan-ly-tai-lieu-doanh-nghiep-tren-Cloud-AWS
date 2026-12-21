@@ -186,6 +186,7 @@ Sao lưu, kiểm tra database đích và chỉ chạy migration thiếu sau khi 
 | 06 | [Công việc](Back_end/db/migration/06_APPLY_work_tasks.sql) |
 | 07 | [Phòng ban và avatar](Back_end/db/migration/07_APPLY_departments_avatars.sql) |
 | 08 | [Thư mục tài liệu](Back_end/db/migration/08_APPLY_document_folders.sql) |
+| 09 | [Dữ liệu phòng ban, kiểm tra trùng và giao nhiều người](Back_end/db/migration/09_APPLY_document_data_and_task_groups.sql) |
 
 Chức năng thư mục yêu cầu chạy migration 08 một lần trước khi khởi động bản backend mới. Tài liệu cũ mặc định ở thư mục gốc. API thư mục: `GET/POST /api/folders`, `PUT/DELETE /api/folders/{id}`, `POST /api/folders/move` (danh sách `documentIds` và `folderId`; `null` là thư mục gốc). Migration 08 khác script dọn audit tùy chọn trong thư mục `Back_end/db`.
 
@@ -235,3 +236,34 @@ Chưa có CI/CD hoặc bộ tự động triển khai toàn bộ EC2/RDS/Cognito
 | Upload 413 | Giới hạn proxy/backend và overhead multipart. |
 | Trưởng phòng không giao được | Gán phòng ban; người nhận phải là USER hoạt động cùng phòng ban. |
 | Bản chạy chưa cập nhật | Ctrl+F5 frontend; build và restart Java. |
+
+
+## Dung lượng phòng ban, ngày và nội dung trùng
+
+- Trong **Quản lý dung lượng**, bảng **Dung lượng theo phòng ban** có hai cột Phòng ban và Đã dùng, không có hạn mức phòng ban. ADMIN xem tất cả phòng ban, gồm cả phòng chưa có tệp; MANAGER xem phòng ban hiện tại của mình. USER và trưởng phòng chưa được gán phòng ban không nhận dữ liệu thống kê phòng ban.
+- Dung lượng theo chủ sở hữu hiện tại, không theo nhãn tài liệu hoặc người được chia sẻ. Tính một lần cho mỗi tài liệu còn chiếm dung lượng, gồm thùng rác và dung lượng upload đã khai báo; loại tài liệu PURGED. Đổi phòng ban của chủ sở hữu sẽ chuyển số liệu sang phòng mới. ADMIN có thêm nhóm Chưa phân phòng cho dữ liệu không xác định được phòng ban. Thiếu kích thước được ghi rõ tổng tối thiểu. Thống kê này không cấp thêm quyền đọc hoặc sửa tệp.
+- Tại **Tài liệu**, chọn **Ngày tải lên/Ngày cập nhật**, ngày bắt đầu và kết thúc; tính cả hai ngày theo múi giờ Việt Nam (`Asia/Ho_Chi_Minh`). Khi lọc ngày hoặc chỉ xem trùng, kết quả tìm trên toàn bộ thư viện được phép xem, gồm cả thư mục con. Xóa bộ lọc để quay lại duyệt thư mục.
+- **Kiểm tra trùng lặp** so SHA-256 của nội dung nhị phân: đổi tên vẫn phát hiện, cùng tên khác nội dung không coi là trùng. Upload mới và ghi đè lưu dấu vân tay; tài liệu cũ chưa có hash được ghi rõ chưa kiểm tra. Nút quét đọc tối đa 20 tệp chưa kiểm tra mỗi lần; có thể bấm tiếp. Tệp không đọc được vẫn chưa được xác minh. Việc tính hash không đổi ngày cập nhật tài liệu.
+- USER kiểm tra tài liệu của mình, MANAGER kiểm tra thư viện/phòng mình được phép xem, ADMIN kiểm tra toàn hệ thống. **Chọn bản trùng (giữ 1 bản/nhóm)** mặc định giữ bản có ID nhỏ nhất, ưu tiên giữ tệp đang được bảo vệ hoặc không có quyền xóa. Bạn vẫn tự chọn lại từng bản được phép thao tác.
+- Sau xác nhận, nút xóa **chuyển các mục đã chọn vào thùng rác**, không xóa vật lý S3. Mọi tài liệu đang gắn làm báo cáo công việc, kể cả báo cáo được yêu cầu sửa, bị khóa khỏi xóa trùng; chỉ chủ sở hữu hoặc ADMIN được xóa các tệp còn lại. Backend kiểm tra lại quyền, trạng thái, hash và liên kết công việc dưới khóa tài liệu ngay trước khi xóa. Tệp đổi nội dung hoặc vừa được gắn báo cáo được giữ lại và báo lỗi từng mục. Không xóa công việc hoặc tự chuyển liên kết báo cáo sang tệp khác.
+- Sau xử lý, danh sách trùng, thư viện, số liệu dung lượng và công việc được tải lại. Tệp đã vào thùng rác không còn trong nhóm trùng; có thể khôi phục. Chuyển vào thùng rác chưa giải phóng dung lượng; chỉ xóa vĩnh viễn mới giải phóng phần dung lượng tương ứng. Không tự gộp dữ liệu hoặc nhận diện văn bản/ảnh gần giống.
+
+API: báo cáo `GET /api/storage/management` có danh sách `departments` đã giới hạn theo vai trò, gồm `department`, `usedBytes`, `documentCount`, `missingSizeCount`, không có limit. `GET /api/document-data?from=2026-12-01&to=2026-12-31&dateField=created` hỗ trợ lọc ngày (`updated` cho ngày cập nhật), `q`, `type`. `GET /api/document-data/duplicates` chỉ xem hash đã biết; `POST /api/document-data/duplicates/scan` chủ động đọc nội dung. Mục trùng có `canTrash` và `blockedReason`.
+
+`POST /api/document-data/duplicates/trash` nhận `{ "items": [{ "id": 12, "hash": "<SHA-256 gồm 64 ký tự hex thường>" }] }`, tối đa 200 mục khác nhau mỗi lần; trả `trashedIds`, `failures` và danh sách `duplicates` mới. Mỗi mục có transaction riêng, thành công/thất bại được ghi rõ. Không tự chọn hoặc xóa khi mở màn hình.
+
+## Một công việc giao nhiều người
+
+Trong **Công việc → Giao việc**, chọn nhiều người thực hiện hoặc chọn tất cả người đủ điều kiện. ADMIN giao cho USER/MANAGER hoạt động; MANAGER chỉ giao cho USER hoạt động cùng phòng ban. Mỗi yêu cầu nhận 1–100 người khác nhau và được xác minh toàn bộ trước khi lưu.
+
+`POST /api/work-tasks/batch`:
+
+```json
+{"title":"Báo cáo tháng","description":"Tổng hợp kết quả","assigneeIds":[2,3],"dueAt":"2027-01-01T10:00:00Z"}
+```
+
+Một công việc được gom thành một dòng bằng `groupKey`; mỗi người giữ lượt giao, tiến độ, báo cáo, thông báo và phiên bản cập nhật riêng. Mở chi tiết để xem tiến độ từng người và duyệt từng báo cáo. Người nhận chỉ xem/cập nhật lượt giao của mình; chỉ người giao được duyệt hoặc xóa lượt giao đó. Xóa nhóm thao tác trên từng lượt giao và giữ lại các lượt xóa thất bại để xử lý. API giao một người cũ vẫn được hỗ trợ; công việc cũ giữ nguyên.
+
+**Nâng cấp bản này:** sao lưu và đối chiếu schema, chạy migration **09 một lần sau 08**, rồi build và khởi động lại backend; tải lại frontend bằng Ctrl+F5. Migration thêm `documents.content_hash` và `work_tasks.group_key` cùng chỉ mục; không tự chạy khi Spring khởi động. Bản backend mới dùng `ddl-auto=validate` nên cần migration trước khi chạy. Không cần tạo lại hoặc xóa dữ liệu cũ.
+
+Bản chỉnh dung lượng phòng ban và xóa trùng không thêm schema mới. Nếu đã áp dụng migration 09 ở bản trước, không chạy lại script đó.

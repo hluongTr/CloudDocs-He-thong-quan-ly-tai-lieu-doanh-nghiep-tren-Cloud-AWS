@@ -8,6 +8,11 @@ import java.util.List;
 
 public interface DocumentRepository
         extends JpaRepository<Document, Long>, DocumentStateRepository {
+    @Query("select d from Document d where upper(d.status)<>'PURGED' and exists(select u.id from User u where u.id=d.ownerId and lower(trim(u.department))=lower(trim(:department)))")
+    List<Document> findStoredForDepartment(@Param("department") String department);
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update Document d set d.contentHash=:hash where d.id=:id and d.s3Key=:key and d.contentHash is null")
+    int cacheContentHash(@Param("id") Long id,@Param("key") String key,@Param("hash") String hash);
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically=true,clearAutomatically=true)
     @Query("update Document e set e.department=:newName where e.department=:oldName")
     int renameDepartment(@org.springframework.data.repository.query.Param("oldName") String oldName,@org.springframework.data.repository.query.Param("newName") String newName);

@@ -200,6 +200,9 @@ public class DocumentService {
         quotas.requireCapacity(existing.getOwnerId(),id,file.getSize());
         Document d=repository.findForUpdate(id).orElseThrow(()->new DocumentNotFoundException(id));repository.refreshState(d);
         requireEdit(d,user);requireReportMutable(d);applyMetadata(d,request);
+        String hash;
+        try(var input=file.getInputStream()){hash=FileFingerprint.sha256(input);}
+        catch(java.io.IOException ex){throw new IllegalStateException("Không đọc được tệp thay thế",ex);}
         String oldKey=d.getS3Key(),newKey="documents/"+java.util.UUID.randomUUID();
         boolean synchronizedTransaction=org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive();
         try(var input=file.getInputStream()){
@@ -210,6 +213,7 @@ public class DocumentService {
         });
         try{
             String oldFilename=d.getFileName();d.setS3Key(newKey);d.setFileName(filename);d.setFileType(type);d.setFileSize(file.getSize());
+            d.setContentHash(hash);
             Document saved=repository.saveAndFlush(d);
             auditLogService.logInTransaction(username,"REPLACE_FILE",id,null,com.clouddocs.auth.ProfilePresentation.name(user)+" đã thay tệp "+oldFilename+" bằng "+filename+" cho tài liệu "+d.getTitle());
             DocumentResponse response=toResponse(saved,user);
@@ -296,6 +300,8 @@ public class DocumentService {
         localFileStorage.store(d.getS3Key(), file);
 
         d.setFileSize(file.getSize());
+        try(var input=file.getInputStream()){d.setContentHash(FileFingerprint.sha256(input));}
+        catch(java.io.IOException ex){throw new IllegalStateException("Không đọc được tệp",ex);}
 
         if (file.getOriginalFilename() != null && !file.getOriginalFilename().isBlank()) {
             d.setFileName(file.getOriginalFilename());
@@ -523,7 +529,9 @@ public class DocumentService {
                 d.getDepartment(),
                 d.getStatus(),
                 d.getUpdatedAt().toString(),
-                permissionService.effectiveAccess(d, user),permissionService.inLibrary(d,user),d.getFolderId(),java.util.Objects.equals(d.getOwnerId(),user.getId()));
+                permissionService.effectiveAccess(d, user),permissionService.inLibrary(d,user),d.getFolderId(),java.util.Objects.equals(d.getOwnerId(),user.getId()),
+                d.getCreatedAt()==null?null:d.getCreatedAt().toString(),d.getContentHash(),
+                d.getDepartment());
     }
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
@@ -545,6 +553,7 @@ public class DocumentService {
         repository.refreshState(d);
         requireEdit(d, user);
         d.setFileSize(head.contentLength());
+        d.setContentHash(null); // Legacy direct uploads invalidate any cached fingerprint.
 
         repository.save(d);
 

@@ -1,4 +1,25 @@
-/* One assignee per task. All actions are authorized again by the backend. */
+/* A job may have multiple independently versioned assignments under one groupKey. */
+function groupWorkTasks(items) {
+  const groups=new Map();
+  for(const task of items){const key=task.groupKey?'group:'+task.groupKey:'task:'+task.id;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(task);}
+  return [...groups.values()].map(assignments=>{
+    if(assignments.length===1)return {...assignments[0],assignments};
+    const first=assignments[0],completed=assignments.filter(t=>t.status==='COMPLETED').length;
+    const status=completed===assignments.length?'COMPLETED':assignments.some(t=>t.status==='SUBMITTED')?'SUBMITTED':assignments.some(t=>t.status!=='TODO')?'IN_PROGRESS':'TODO';
+    return {...first,assignments,status,overdue:assignments.some(t=>t.overdue),lateSubmission:assignments.some(t=>t.lateSubmission),
+      assignee:{...first.assignee,fullName:assignments.slice(0,3).map(t=>t.assignee.fullName).join(', ')+(assignments.length>3?' +'+(assignments.length-3):'')}};
+  });
+}
+function workAssigneeIds(select){
+  const ids=Array.from(select.selectedOptions||[]).map(o=>Number(o.value)).filter(id=>Number.isInteger(id)&&id>0);
+  return ids.length?ids:(Number(select.value)>0?[Number(select.value)]:[]);
+}
+function workAssignmentLinks(task){
+  if(!task.groupKey)return '';
+  const assignments=workTaskState.items.filter(t=>t.groupKey===task.groupKey);
+  if(assignments.length<2)return '';
+  return '<section class="work-section"><h3>Tiến độ từng người · '+assignments.filter(t=>t.status==='COMPLETED').length+'/'+assignments.length+' hoàn thành</h3><div class="work-member-list">'+assignments.map(t=>'<div><strong data-no-translate>'+escapeHtml(t.assignee.fullName)+'</strong><span>'+workTaskStatus(t)+'</span><button type="button" class="secondary-btn" onclick="openWorkTask('+Number(t.id)+')">'+(Number(t.id)===Number(task.id)?'Đang xem':'Xem phần việc')+'</button></div>').join('')+'</div></section>';
+}
 const workTaskState = {items:[], current:null, listSequence:0, detailSequence:0, busy:false, initialized:false, selected:new Set(), deleteBusy:false};
 function workTaskMatches(task, filter, userId) {
   const mine = Number(task.assignee?.id) === Number(userId);
@@ -22,7 +43,7 @@ function canDeleteWorkTask(task){return ['ADMIN','MANAGER'].includes(currentUser
 function visibleWorkTasks(){
  const filter=document.getElementById('workTaskFilter').value,query=document.getElementById('workTaskSearch').value.trim().toLocaleLowerCase();
  const items=workTaskState.items.filter(t=>workTaskMatches(t,filter,currentUser?.id)).filter(t=>!query||[t.title,t.description,t.assignee?.fullName,t.assignedBy?.fullName].join(' ').toLocaleLowerCase().includes(query));
- return window.pageList?.('tasks',items,filter+'|'+query)||items;
+ const grouped=groupWorkTasks(items);return window.pageList?.('tasks',grouped,filter+'|'+query)||grouped;
 }
 function updateWorkSelection(){
  const eligible=visibleWorkTasks().filter(canDeleteWorkTask),ids=new Set(eligible.map(t=>Number(t.id)));
@@ -35,12 +56,15 @@ function updateWorkSelection(){
 window.selectWorkTask=function(id,checked){if(workTaskState.deleteBusy)return;const task=workTaskState.items.find(t=>Number(t.id)===Number(id));if(!task||!canDeleteWorkTask(task))return;checked?workTaskState.selected.add(Number(id)):workTaskState.selected.delete(Number(id));updateWorkSelection();};
 window.deleteWorkTasks=async function(ids){
  if(workTaskState.deleteBusy)return;
- const selected=workTaskState.items.filter(t=>ids.includes(Number(t.id))&&canDeleteWorkTask(t));
- if(!selected.length||!window.confirm('Xóa '+selected.length+' công việc? Không thể hoàn tác. Tài liệu báo cáo vẫn được giữ lại.'))return;
- const token=getToken();workTaskState.deleteBusy=true;renderWorkTasks();let removed=0,errors=[];
- try{for(const task of selected){requireSession(token);try{await api('/work-tasks/'+task.id+'?version='+task.version,{method:'DELETE'});requireSession(token);workTaskState.selected.delete(Number(task.id));removed++;}catch(error){requireSession(token);errors.push(workTaskError(error));}}
- requireSession(token);await window.loadWorkTasks();requireSession(token);await loadNotifications();requireSession(token);
- showToast((removed?'Đã xóa '+removed+' công việc. ':'')+(errors.length?errors.length+' công việc chưa xóa được: '+errors[0]:''));
+ const groups=groupWorkTasks(workTaskState.items).filter(t=>(t.assignments||[t]).some(a=>ids.includes(Number(a.id)))&&canDeleteWorkTask(t));
+ const selected=groups.flatMap(t=>t.assignments||[t]);
+ if(!selected.length||!window.confirm('Xóa '+groups.length+' công việc ('+selected.length+' lượt giao)? Không thể hoàn tác. Tài liệu báo cáo vẫn được giữ lại.'))return;
+ const token=getToken();workTaskState.deleteBusy=true;renderWorkTasks();let removed=0,errors=[],failedIds=new Set();
+ try{for(const task of selected){requireSession(token);try{await api('/work-tasks/'+task.id+'?version='+task.version,{method:'DELETE'});requireSession(token);workTaskState.selected.delete(Number(task.id));removed++;}catch(error){requireSession(token);failedIds.add(Number(task.id));errors.push(workTaskError(error));}}
+ requireSession(token);await window.loadWorkTasks();requireSession(token);
+ workTaskState.selected=new Set(groupWorkTasks(workTaskState.items).filter(g=>(g.assignments||[g]).some(t=>failedIds.has(Number(t.id)))).map(g=>Number(g.id)));
+ await loadNotifications();requireSession(token);
+ showToast((removed?'Đã xóa '+removed+' lượt giao. ':'')+(errors.length?errors.length+' lượt giao chưa xóa được: '+errors[0]:''));
  }catch(error){if(token===getToken())showToast(workTaskError(error));}finally{workTaskState.deleteBusy=false;if(token===getToken())renderWorkTasks();}
 };
 function renderWorkTasks() {
@@ -48,8 +72,9 @@ function renderWorkTasks() {
   const query=document.getElementById("workTaskSearch").value.trim().toLocaleLowerCase();
   const items=workTaskState.items.filter(task=>workTaskMatches(task,filter,currentUser?.id))
     .filter(task=>!query || [task.title,task.description,task.assignee?.fullName,task.assignedBy?.fullName].join(' ').toLocaleLowerCase().includes(query));
+  const grouped=groupWorkTasks(items);
   updateWorkSelection();
-  document.getElementById("workTaskSummary").innerHTML=[['Công việc',items.length],['Chờ duyệt',items.filter(t=>t.status==='SUBMITTED').length],['Quá hạn',items.filter(t=>t.overdue).length]].map(([label,count])=>'<div class="work-stat"><span>'+label+'</span><strong>'+count+'</strong></div>').join('');
+  document.getElementById("workTaskSummary").innerHTML=[['Công việc',grouped.length],['Chờ duyệt',grouped.filter(t=>t.status==='SUBMITTED').length],['Quá hạn',grouped.filter(t=>t.overdue).length]].map(([label,count])=>'<div class="work-stat"><span>'+label+'</span><strong>'+count+'</strong></div>').join('');
   const admin=['ADMIN','MANAGER'].includes(currentUser?.role);
   document.getElementById("workTaskTable").innerHTML=visibleWorkTasks().map(task=>'<tr>'+(admin?'<td><input type="checkbox" class="work-select" aria-label="Chọn công việc" '+(canDeleteWorkTask(task)&&!workTaskState.deleteBusy?'':'disabled ')+(workTaskState.selected.has(Number(task.id))?'checked ':'')+'onchange="selectWorkTask('+Number(task.id)+',this.checked)" /></td>':'')+'<td><strong data-no-translate>'+escapeHtml(task.title)+'</strong></td><td data-no-translate>'+escapeHtml(task.assignee.fullName)+'</td><td data-no-translate>'+escapeHtml(task.assignedBy.fullName)+'</td><td>'+escapeHtml(formatUpdated(task.dueAt))+'</td><td><div class="work-badges">'+workTaskStatus(task)+'</div></td><td><div class="work-actions"><button type="button" class="secondary-btn" onclick="openWorkTask('+Number(task.id)+')">Chi tiết</button>'+(canDeleteWorkTask(task)?'<button type="button" class="danger-btn" '+(workTaskState.deleteBusy?'disabled ':'')+'onclick="deleteWorkTasks(['+Number(task.id)+'])">Xóa</button>':'')+'</div></td></tr>').join('') || '<tr><td colspan="'+(admin?7:6)+'" class="trash-empty">Chưa có công việc phù hợp.</td></tr>';
 }
@@ -94,11 +119,12 @@ async function renderWorkTaskDetail(task, sequence) {
   const canReview=['ADMIN','MANAGER'].includes(currentUser?.role) && Number(task.assignedBy.id)===Number(currentUser?.id) && task.status==='SUBMITTED';
   workReportCache(task);
   const report=task.reportDocument;
+  const assignmentLinks=workAssignmentLinks(task);
   const attachment=report ? '<section class="work-section"><h3>Báo cáo đã nộp</h3><p data-no-translate>'+escapeHtml(report.title)+'</p><p class="work-pre" data-no-translate>'+escapeHtml(task.reportNote||'Không có ghi chú.')+'</p><small>Nộp lúc: '+escapeHtml(formatUpdated(task.submittedAt))+'</small>'+
     (task.reportAvailable ? '<div class="work-actions"><button type="button" class="secondary-btn" data-work-action="preview">Xem báo cáo</button>'+((mine||currentUser?.role==='ADMIN')?'<button type="button" class="secondary-btn" data-work-action="download">Tải báo cáo</button>':'')+'</div>' : '<p class="work-error">Tài liệu báo cáo không còn khả dụng.</p>')+'</section>' : '';
   document.getElementById("workTaskDetailTitle").textContent=task.title;
   document.getElementById("workTaskDetailContent").innerHTML=
-    '<div class="work-badges">'+workTaskStatus(task)+'</div><dl class="work-meta"><div><dt>Người thực hiện</dt><dd data-no-translate>'+escapeHtml(task.assignee.fullName)+'</dd></div><div><dt>Người giao việc</dt><dd data-no-translate>'+escapeHtml(task.assignedBy.fullName)+'</dd></div><div><dt>Hạn nộp</dt><dd>'+escapeHtml(formatUpdated(task.dueAt))+'</dd></div></dl>'+
+    assignmentLinks+'<div class="work-badges">'+workTaskStatus(task)+'</div><dl class="work-meta"><div><dt>Người thực hiện</dt><dd data-no-translate>'+escapeHtml(task.assignee.fullName)+'</dd></div><div><dt>Người giao việc</dt><dd data-no-translate>'+escapeHtml(task.assignedBy.fullName)+'</dd></div><div><dt>Hạn nộp</dt><dd>'+escapeHtml(formatUpdated(task.dueAt))+'</dd></div></dl>'+
     '<section class="work-section"><h3>Yêu cầu công việc</h3><p class="work-pre" data-no-translate>'+escapeHtml(task.description)+'</p></section>'+attachment+
     (task.reviewFeedback?'<section class="work-section"><h3>Phản hồi của người giao việc</h3><p class="work-pre" data-no-translate>'+escapeHtml(task.reviewFeedback)+'</p><small>'+escapeHtml(formatUpdated(task.reviewedAt))+'</small></section>':'')+
     (mine&&task.status==='TODO'?'<div class="work-actions"><button type="button" class="secondary-btn" data-work-action="start">Bắt đầu làm</button></div>':'')+
@@ -184,7 +210,7 @@ document.getElementById('openWorkTaskCreate').addEventListener('click',async()=>
   document.getElementById('workTaskDue').min=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
   document.getElementById('workTaskCreateModal').classList.remove('hidden');
   try{const users=await api('/work-tasks/assignees');requireSession(token);
-    document.getElementById('workTaskAssignee').innerHTML='<option value="">Chọn người thực hiện</option>'+users.map(u=>'<option value="'+Number(u.id)+'" data-no-translate>'+escapeHtml(u.fullName)+' · '+escapeHtml(u.department)+'</option>').join('');
+    document.getElementById('workTaskAssignee').innerHTML=users.map(u=>'<option value="'+Number(u.id)+'" data-no-translate>'+escapeHtml(u.fullName)+' · '+escapeHtml(u.department)+'</option>').join('');
     document.getElementById('confirmWorkTaskCreate').disabled=!users.length;
     if(!users.length)document.getElementById('workTaskCreateError').textContent='Chưa có nhân viên USER đang hoạt động để giao việc.';
   }catch(error){if(token===getToken())document.getElementById('workTaskCreateError').textContent=workTaskError(error);}
@@ -195,7 +221,10 @@ document.getElementById('workTaskCreateForm').addEventListener('submit',async ev
   try{
     const due=new Date(document.getElementById('workTaskDue').value);
     if(Number.isNaN(due.getTime())||due.getTime()<=Date.now())throw Error('Hạn nộp phải ở tương lai.');
-    const task=await api('/work-tasks',{method:'POST',body:JSON.stringify({title:document.getElementById('workTaskTitle').value.trim(),description:document.getElementById('workTaskDescription').value.trim(),assigneeId:Number(document.getElementById('workTaskAssignee').value),dueAt:due.toISOString()})});
+    const assigneeIds=workAssigneeIds(document.getElementById('workTaskAssignee'));
+    if(!assigneeIds.length)throw Error('Chọn ít nhất một người thực hiện.');
+    const created=await api('/work-tasks/batch',{method:'POST',body:JSON.stringify({title:document.getElementById('workTaskTitle').value.trim(),description:document.getElementById('workTaskDescription').value.trim(),assigneeIds,dueAt:due.toISOString()})});
+    const task=created[0];
     requireSession(token);closeWorkTaskCreate();showToast('Đã giao việc và gửi thông báo cho nhân viên.');
     document.getElementById('workTaskFilter').value='assigned';await window.loadWorkTasks();requireSession(token);await window.openWorkTask(task.id);
   }catch(error){if(token===getToken())document.getElementById('workTaskCreateError').textContent=workTaskError(error);}
@@ -204,3 +233,7 @@ document.getElementById('workTaskCreateForm').addEventListener('submit',async ev
 
 document.getElementById('selectAllWorkTasks').addEventListener('change',event=>{if(workTaskState.deleteBusy)return;workTaskState.selected.clear();if(event.target.checked)visibleWorkTasks().filter(canDeleteWorkTask).forEach(t=>workTaskState.selected.add(Number(t.id)));renderWorkTasks();});
 document.getElementById('deleteSelectedWorkTasks').addEventListener('click',()=>window.deleteWorkTasks([...workTaskState.selected]));
+
+document.getElementById('selectAllWorkAssignees').addEventListener('click',()=>{
+  for(const option of Array.from(document.getElementById('workTaskAssignee').options||[]))option.selected=!option.disabled&&Number(option.value)>0;
+});

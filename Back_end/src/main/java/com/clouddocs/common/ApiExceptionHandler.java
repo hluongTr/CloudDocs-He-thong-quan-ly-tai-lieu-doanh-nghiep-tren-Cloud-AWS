@@ -12,6 +12,10 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<?> invalidParameter(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.badRequest().body(Map.of("error","BAD_REQUEST","message","Tham số không hợp lệ. Ngày phải có định dạng yyyy-MM-dd."));
+    }
     @ExceptionHandler(org.springframework.dao.ConcurrencyFailureException.class)
     public ResponseEntity<?> concurrentChange(org.springframework.dao.ConcurrencyFailureException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "CONCURRENT_CHANGE",

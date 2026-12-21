@@ -41,15 +41,25 @@ public class WorkTaskService {
         if(owned.isEmpty())return List.of();
         Set<Long> confirmed=new HashSet<>(documents.findUploadConfirmedIds(owned.stream().map(Document::getId).toList()));
         return owned.stream().filter(d->confirmed.contains(d.getId())).map(this::report).toList();}
-    public Response create(CreateRequest request,String username){
+    public List<Response> createMany(MultiCreateRequest request,String username) {
+        User actor=actor(username);requireAssignor(actor);
+        if(request.assigneeIds()==null || request.assigneeIds().isEmpty() || request.assigneeIds().size()>100)
+            throw new IllegalArgumentException("Chọn từ 1 đến 100 người thực hiện");
+        Set<Long> ids=new LinkedHashSet<>(request.assigneeIds());
+        if(ids.size()!=request.assigneeIds().size() || ids.contains(null))throw new IllegalArgumentException("Danh sách người nhận bị trùng hoặc không hợp lệ");
+        if(request.dueAt()==null || !request.dueAt().isAfter(Instant.now()))throw new IllegalArgumentException("Hạn nộp phải ở tương lai");
+        // Validate every recipient before writing any assignment or notification.
+        for(Long id:ids)eligibleAssignee(id,actor);
+        String groupKey=java.util.UUID.randomUUID().toString();
+        return ids.stream().map(id->createFor(new CreateRequest(request.title(),request.description(),id,request.dueAt()),username,groupKey)).toList();
+    }
+    public Response create(CreateRequest request,String username){return createFor(request,username,null);}
+    private Response createFor(CreateRequest request,String username,String groupKey){
         User actor=actor(username);requireAssignor(actor);
         if(request.dueAt()==null || !request.dueAt().isAfter(Instant.now()))throw new IllegalArgumentException("Hạn nộp phải ở tương lai");
-        User assignee=users.findById(request.assigneeId()).orElseThrow(()->new IllegalArgumentException("Không tìm thấy người nhận việc"));
-        if(!"ACTIVE".equalsIgnoreCase(assignee.getStatus()) || !("USER".equalsIgnoreCase(assignee.getRole())||admin(actor)&&"MANAGER".equalsIgnoreCase(assignee.getRole())) || Objects.equals(actor.getId(),assignee.getId()) || !identities.existsByUserId(assignee.getId()))
-            throw new IllegalArgumentException("Chọn một nhân viên USER đang hoạt động để giao việc");
-        if(DepartmentScope.manager(actor)&&!DepartmentScope.same(actor,assignee))throw new AccessDeniedException("Chỉ được giao việc cho nhân viên trong phòng ban của mình");
+        User assignee=eligibleAssignee(request.assigneeId(),actor);
         WorkTask task=new WorkTask();task.title=request.title().trim();task.description=request.description().trim();
-        task.assignedBy=actor;task.assignee=assignee;task.dueAt=request.dueAt();
+        task.assignedBy=actor;task.assignee=assignee;task.dueAt=request.dueAt();task.groupKey=groupKey;
         task=tasks.saveAndFlush(task);
         event(task,actor,assignee,"TASK_ASSIGNED","đã giao công việc",null);
         return response(task);
@@ -97,6 +107,14 @@ public class WorkTaskService {
         notifications.removeForTask(id);
         tasks.delete(task);
     }
+    private User eligibleAssignee(Long id,User actor) {
+        if(id==null || id<=0)throw new IllegalArgumentException("Người nhận không hợp lệ");
+        User assignee=users.findById(id).orElseThrow(()->new IllegalArgumentException("Không tìm thấy người nhận việc"));
+        if(!"ACTIVE".equalsIgnoreCase(assignee.getStatus()) || !("USER".equalsIgnoreCase(assignee.getRole())||admin(actor)&&"MANAGER".equalsIgnoreCase(assignee.getRole())) || Objects.equals(actor.getId(),id) || !identities.existsByUserId(id))
+            throw new IllegalArgumentException("Chọn nhân viên đang hoạt động và đã liên kết Cognito");
+        if(DepartmentScope.manager(actor)&&!DepartmentScope.same(actor,assignee))throw new AccessDeniedException("Chỉ được giao việc cho nhân viên trong phòng ban của mình");
+        return assignee;
+    }
     private WorkTask get(Long id,boolean lock){return (lock?tasks.findForUpdate(id):tasks.findById(id)).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy công việc"));}
     private User actor(String username){User user=users.findByUsernameIgnoreCase(username).orElseThrow(()->new AccessDeniedException("Không tìm thấy tài khoản"));
         if(!"ACTIVE".equalsIgnoreCase(user.getStatus()))throw new AccessDeniedException("Tài khoản không hoạt động");return user;}
@@ -113,7 +131,7 @@ public class WorkTaskService {
         return new Response(t.id,t.title,t.description,person(t.assignedBy),person(t.assignee),t.dueAt,t.status,
                 awaiting&&t.dueAt.isBefore(Instant.now()),t.submittedAt!=null&&t.submittedAt.isAfter(t.dueAt),
                 t.reportDocument==null?null:report(t.reportDocument),t.reportDocument!=null&&t.reportDocument.isAvailable(),
-                t.reportNote,t.reviewFeedback,t.submittedAt,t.reviewedAt,t.createdAt,t.updatedAt,t.version);}
+                t.reportNote,t.reviewFeedback,t.submittedAt,t.reviewedAt,t.createdAt,t.updatedAt,t.version,t.groupKey);}
     private void event(WorkTask task,User actor,User target,String action,String verb,Long documentId){
         String details=ProfilePresentation.name(actor)+" "+verb+": "+task.title+" (#"+task.id+")";
         audit.logInTransaction(actor.getUsername(),action,documentId,target.getId(),details);

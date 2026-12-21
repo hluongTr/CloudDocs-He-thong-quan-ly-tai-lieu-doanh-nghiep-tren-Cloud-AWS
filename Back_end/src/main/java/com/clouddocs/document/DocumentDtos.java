@@ -34,7 +34,11 @@ public final class DocumentDtos {
             String department,
             String status,
             String updatedAt,
-            String access,boolean inLibrary, Long folderId, boolean canOrganize) {
+            String access,boolean inLibrary, Long folderId, boolean canOrganize,
+            String createdAt,String contentHash,String ownerDepartment) {
+        public DocumentResponse(Long id,String title,String description,String fileName,String fileType,Long fileSize,String owner,String department,String status,String updatedAt,String access,boolean inLibrary,Long folderId,boolean canOrganize){
+            this(id,title,description,fileName,fileType,fileSize,owner,department,status,updatedAt,access,inLibrary,folderId,canOrganize,null,null,department);
+        }
         public DocumentResponse(Long id,String title,String description,String fileName,String fileType,Long fileSize,String owner,String department,String status,String updatedAt,String access,boolean inLibrary,Long folderId){
             this(id,title,description,fileName,fileType,fileSize,owner,department,status,updatedAt,access,inLibrary,folderId,"OWNER".equals(access));
         }

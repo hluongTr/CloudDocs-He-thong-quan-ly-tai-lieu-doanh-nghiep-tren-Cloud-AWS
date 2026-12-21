@@ -126,4 +126,31 @@ class WorkTaskServiceTest {
  @Test void managerAssigneePickerOnlyContainsOwnDepartmentEmployees(){manager.setRole("MANAGER");other.setDepartment("HR");when(users.findCognitoUsers()).thenReturn(List.of(manager,worker,other));assertEquals(List.of(2L),service.assignees("manager").stream().map(Person::id).toList());}
  @Test void managerCannotApproveAnotherCreatorsTask(){other.setRole("MANAGER");task.status="SUBMITTED";assertThrows(AccessDeniedException.class,()->service.review(8L,new ReviewRequest(0L,""),true,"other"));}
 
+ @Test void oneJobCreatesDistinctRecipientAssignmentsWithSameGroupAndNotifications(){
+     when(identities.existsByUserId(3L)).thenReturn(true);
+     var result=service.createMany(new MultiCreateRequest("Common job","Each person submits",List.of(2L,3L),Instant.now().plusSeconds(3600)),"manager");
+     assertEquals(2,result.size());assertEquals(result.get(0).groupKey(),result.get(1).groupKey());assertNotNull(result.get(0).groupKey());
+     assertEquals(List.of(2L,3L),result.stream().map(t->t.assignee().id()).toList());
+     verify(tasks,times(2)).saveAndFlush(any());verify(notifications,times(2)).sendTaskNotification(eq(manager),any(),any(),anyString(),anyString());
+ }
+ @Test void entireRecipientListIsValidatedBeforeAnyWrite(){
+     manager.setRole("MANAGER");other.setDepartment("HR");when(identities.existsByUserId(3L)).thenReturn(true);
+     assertThrows(AccessDeniedException.class,()->service.createMany(new MultiCreateRequest("Common job","Requirements",List.of(2L,3L),Instant.now().plusSeconds(3600)),"manager"));
+     verify(tasks,never()).saveAndFlush(any());verifyNoInteractions(notifications,audit);
+ }
+ @Test void duplicatesEmptyAndInactiveRecipientsCannotCreatePartialJobs(){
+     assertThrows(IllegalArgumentException.class,()->service.createMany(new MultiCreateRequest("Job","Description",List.of(2L,2L),Instant.now().plusSeconds(3600)),"manager"));
+     assertThrows(IllegalArgumentException.class,()->service.createMany(new MultiCreateRequest("Job","Description",List.of(),Instant.now().plusSeconds(3600)),"manager"));
+     other.setStatus("LOCKED");assertThrows(IllegalArgumentException.class,()->service.createMany(new MultiCreateRequest("Job","Description",List.of(2L,3L),Instant.now().plusSeconds(3600)),"manager"));
+     verify(tasks,never()).saveAndFlush(any());
+ }
+ @Test void sharedGroupDoesNotGrantAnotherRecipientsUpdateRights(){
+     task.groupKey="same-group";assertThrows(AccessDeniedException.class,()->service.start(8L,new StartRequest(0L),"other"));
+     assertEquals("IN_PROGRESS",service.start(8L,new StartRequest(0L),"worker").status());
+ }
+ @Test void separateCreationGetsSeparateGroupIdentity(){
+     var request=new MultiCreateRequest("Same title","Requirements",List.of(2L),Instant.now().plusSeconds(3600));
+     assertNotEquals(service.createMany(request,"manager").getFirst().groupKey(),service.createMany(request,"manager").getFirst().groupKey());
+ }
+
 }

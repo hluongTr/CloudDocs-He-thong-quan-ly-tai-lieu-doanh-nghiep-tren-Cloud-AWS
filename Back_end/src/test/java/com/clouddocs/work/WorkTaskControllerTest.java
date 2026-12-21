@@ -13,6 +13,11 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 class WorkTaskControllerTest {
+    @Test void multiCreateRequiresAValidNonemptyDistinctRecipientListBeforeService()throws Exception{
+        for(String ids:List.of("[]","[null]","[-1]"))mvc.perform(post("/api/work-tasks/batch").principal(actor).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"title\":\"Job\",\"description\":\"Requirements\",\"assigneeIds\":"+ids+",\"dueAt\":\"2099-01-01T00:00:00Z\"}"))
+            .andExpect(status().isBadRequest());verifyNoInteractions(service);
+    }
     final WorkTaskService service=mock(WorkTaskService.class);
     final MockMvc mvc=MockMvcBuilders.standaloneSetup(new WorkTaskController(service)).setControllerAdvice(new ApiExceptionHandler()).build();
     final UsernamePasswordAuthenticationToken actor=new UsernamePasswordAuthenticationToken("worker",null);

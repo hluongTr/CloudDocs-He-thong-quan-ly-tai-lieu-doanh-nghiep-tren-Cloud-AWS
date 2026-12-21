@@ -9,8 +9,8 @@ import java.time.Instant;
 
 @Service @Transactional(readOnly=true)
 public class StorageManagementService {
-    private final UserRepository users;private final DocumentRepository documents;private final StorageQuotaService quotas;
-    public StorageManagementService(UserRepository users,DocumentRepository documents,StorageQuotaService quotas){this.users=users;this.documents=documents;this.quotas=quotas;}
+    private final UserRepository users;private final DocumentRepository documents;private final StorageQuotaService quotas;private final DepartmentStorageService departmentStorage;
+    public StorageManagementService(UserRepository users,DocumentRepository documents,StorageQuotaService quotas,DepartmentStorageService departmentStorage){this.users=users;this.documents=documents;this.quotas=quotas;this.departmentStorage=departmentStorage;}
     private User actor(String name){User u=users.findByUsernameIgnoreCase(name).orElseThrow(()->new AccessDeniedException("Không tìm thấy tài khoản"));
         if(!"ACTIVE".equalsIgnoreCase(u.getStatus()))throw new AccessDeniedException("Tài khoản không hoạt động");return u;}
     public StorageQuotaService.Usage summary(String name){User actor=actor(name);return "ADMIN".equalsIgnoreCase(actor.getRole())
@@ -25,9 +25,9 @@ public class StorageManagementService {
         Map<Long,Long> byOwner=new HashMap<>();for(Document d:stored)if(d.getOwnerId()!=null&&d.getFileSize()!=null&&d.getFileSize()>=0)byOwner.merge(d.getOwnerId(),d.getFileSize(),Math::addExact);
         var accountRows=admin?accounts.stream().filter(u->!"DELETED".equalsIgnoreCase(u.getStatus())).map(u->new Account(ProfilePresentation.name(u),u.getRole(),byOwner.getOrDefault(u.getId(),0L),quotas.limitFor(u))).sorted(Comparator.comparingLong(Account::usedBytes).reversed()).toList():List.<Account>of();
         long trash=stored.stream().filter(Document::isTrashed).map(Document::getFileSize).filter(v->v!=null&&v>=0).mapToLong(Long::longValue).sum();
-        return new Report(admin?"SYSTEM":"PERSONAL",usage,trash,files,accountRows);
+        return new Report(admin?"SYSTEM":"PERSONAL",usage,trash,files,accountRows,departmentStorage.usage(name));
     }
     public record FileItem(Long id,String title,String fileName,String fileType,Long fileSize,String owner,String status,Instant updatedAt){}
     public record Account(String displayName,String role,long usedBytes,long limitBytes){}
-    public record Report(String scope,StorageQuotaService.Usage usage,long trashBytes,List<FileItem> files,List<Account> accounts){}
+    public record Report(String scope,StorageQuotaService.Usage usage,long trashBytes,List<FileItem> files,List<Account> accounts,List<DepartmentStorageService.Usage> departments){}
 }

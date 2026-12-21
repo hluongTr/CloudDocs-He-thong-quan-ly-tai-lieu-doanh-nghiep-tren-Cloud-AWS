@@ -11,10 +11,10 @@ class ManagerDocumentAccessTest {
  @Test void trashedFilesRemainUnavailable(){doc.setStatus("TRASHED");assertFalse(service.canView(doc,"manager",false));}
 
  @Test void scopedRepositoryQueryParsesWithActualHibernateMetadataWithoutDatabase()throws Exception{
-  var configuration=new org.hibernate.cfg.Configuration().addAnnotatedClass(User.class).addAnnotatedClass(Document.class).addAnnotatedClass(DocumentPermission.class).addAnnotatedClass(com.clouddocs.department.Department.class).addAnnotatedClass(com.clouddocs.audit.AuditLog.class);
+  var configuration=new org.hibernate.cfg.Configuration().addAnnotatedClass(com.clouddocs.folder.DocumentFolder.class).addAnnotatedClass(User.class).addAnnotatedClass(Document.class).addAnnotatedClass(DocumentPermission.class).addAnnotatedClass(com.clouddocs.department.Department.class).addAnnotatedClass(com.clouddocs.audit.AuditLog.class);
   configuration.setProperty("hibernate.dialect","org.hibernate.dialect.MySQLDialect");configuration.setProperty("hibernate.boot.allow_jdbc_metadata_access","false");configuration.setProperty("hibernate.hbm2ddl.auto","none");
   try(var factory=configuration.buildSessionFactory();var session=factory.openSession()){
-   String query=DocumentRepository.class.getMethod("findAccessibleForManager",Long.class,String.class).getAnnotation(org.springframework.data.jpa.repository.Query.class).value();assertDoesNotThrow(()->session.createQuery(query,Document.class));String outgoing=DocumentPermissionRepository.class.getMethod("findOutgoing",Long.class,boolean.class).getAnnotation(org.springframework.data.jpa.repository.Query.class).value();assertDoesNotThrow(()->session.createQuery(outgoing,DocumentPermission.class));
+   String query=DocumentRepository.class.getMethod("findAccessibleForManager",Long.class,String.class).getAnnotation(org.springframework.data.jpa.repository.Query.class).value();assertDoesNotThrow(()->session.createQuery(query,Document.class));String storageQuery=DocumentRepository.class.getMethod("findStoredForDepartment",String.class).getAnnotation(org.springframework.data.jpa.repository.Query.class).value();assertDoesNotThrow(()->session.createQuery(storageQuery,Document.class));String outgoing=DocumentPermissionRepository.class.getMethod("findOutgoing",Long.class,boolean.class).getAnnotation(org.springframework.data.jpa.repository.Query.class).value();assertDoesNotThrow(()->session.createQuery(outgoing,DocumentPermission.class));
   }
  }
 

@@ -38,6 +38,12 @@ public class DocumentUploadService {
             var d=existing.get();
             if(!d.isAvailable() || !filename.equals(d.getFileName()) || !java.util.Objects.equals(file.getSize(),d.getFileSize()))
                 throw new IllegalStateException("Mã lần tải đã được dùng cho tài liệu khác hoặc đã xóa");
+            if(d.getContentHash()!=null) {
+                try(var input=file.getInputStream()) {
+                    if(!d.getContentHash().equals(FileFingerprint.sha256(input)))
+                        throw new IllegalStateException("Mã lần tải đã được dùng cho nội dung khác");
+                }catch(java.io.IOException ex){throw new IllegalStateException("Không đọc được tệp",ex);}
+            }
             return documents.findById(d.getId(),username);
         }
         var request=new DocumentDtos.CreateDocumentRequest(metadata.title(),metadata.description(),filename,metadata.fileType(),file.getSize(),null);
@@ -52,6 +58,8 @@ public class DocumentUploadService {
         try(var input=file.getInputStream()) {
             storage.uploadReplacement(bucket,key,input,file.getSize());
             documents.completeS3Upload(d.getId(),username);
+            try(var checksumInput=file.getInputStream()){d.setContentHash(FileFingerprint.sha256(checksumInput));}
+            repository.save(d);
             if(folderId!=null)folders.move(java.util.List.of(d.getId()),folderId,username);
             return documents.findById(d.getId(),username);
         } catch(java.io.IOException ex) {

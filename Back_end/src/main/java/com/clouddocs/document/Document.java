@@ -32,6 +32,11 @@ public class Document {
     @Column(name = "file_type", nullable = false, length = 50)
     private String fileType;
 
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+    public String getContentHash() { return contentHash; }
+    public void setContentHash(String value) { contentHash = value; }
+
     @Column(name = "file_size")
     private Long fileSize;
 

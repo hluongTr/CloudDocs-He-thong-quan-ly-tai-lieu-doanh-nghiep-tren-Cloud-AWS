@@ -6,6 +6,10 @@ public final class WorkTaskDtos {
     public record CreateRequest(@NotBlank @Size(max=255) String title,
             @NotBlank @Size(max=2000) String description,@NotNull @Positive Long assigneeId,
             @NotNull @Future Instant dueAt){}
+    public record MultiCreateRequest(@NotBlank @Size(max=255) String title,
+            @NotBlank @Size(max=2000) String description,
+            @NotEmpty @Size(max=100) java.util.List<@NotNull @Positive Long> assigneeIds,
+            @NotNull @Future Instant dueAt) {}
     public record StartRequest(@NotNull @PositiveOrZero Long version){}
     public record SubmitRequest(@NotNull @PositiveOrZero Long version,@NotNull @Positive Long documentId,
             @Size(max=2000) String note){}
@@ -15,5 +19,5 @@ public final class WorkTaskDtos {
     public record Response(Long id,String title,String description,Person assignedBy,Person assignee,
             Instant dueAt,String status,boolean overdue,boolean lateSubmission,ReportDocument reportDocument,
             boolean reportAvailable,String reportNote,String reviewFeedback,Instant submittedAt,
-            Instant reviewedAt,Instant createdAt,Instant updatedAt,Long version){}
+            Instant reviewedAt,Instant createdAt,Instant updatedAt,Long version,String groupKey){}
 }

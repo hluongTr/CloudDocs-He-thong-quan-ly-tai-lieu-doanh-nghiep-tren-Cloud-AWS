@@ -6,7 +6,7 @@
     <title>CloudDocs — Quản lý tài liệu doanh nghiệp</title>
     <link rel="icon" type="image/png" href="assets/clouddocs-logo.png?v=20261115-all-pages" />
     <link rel="apple-touch-icon" href="assets/clouddocs-logo.png?v=20261115-all-pages" />
-    <link rel="stylesheet" href="css/style.css?v=20261116-favorite-layout" />
+    <link rel="stylesheet" href="css/style.css?v=20261215-department-storage" />
     <link rel="stylesheet" href="css/motion.css?v=20261115-all-pages" />
   </head>
   <body>
@@ -251,6 +251,7 @@
  <div class="storage-management-stats"><section class="panel storage-metric"><span>Đã dùng / Tổng hạn mức</span><strong id="managedUsage">—</strong><div class="storage-meter"><div id="managedProgress"></div></div></section><section class="panel storage-metric"><span>Dung lượng còn khả dụng</span><strong id="managedRemaining">—</strong><small id="managedFileCount"></small></section><section class="panel storage-metric"><span>Trong thùng rác</span><strong id="managedTrash">—</strong><button class="secondary-btn" type="button" data-page="trash">Mở thùng rác</button></section></div>
  <div class="storage-management-grid"><section class="panel storage-chart-card"><div class="panel-head"><div><h2>Phân bố lưu trữ</h2><p>Tỷ trọng dung lượng theo định dạng tài liệu</p></div></div><div id="managedDonut" class="managed-donut"><div><strong id="managedDonutTotal">—</strong><small>đã phân bổ</small></div></div><div id="managedLegend" class="managed-legend"></div><p id="managedAccounting" class="muted storage-management-note"></p></section>
  <section class="panel table-panel"><div class="panel-head"><div><h2>Tài liệu chiếm dung lượng</h2><p>Sắp xếp từ lớn đến nhỏ; gồm tài liệu trong thùng rác.</p></div></div><div class="storage-file-toolbar"><input id="managedFileSearch" type="search" aria-label="Tìm tài liệu theo tên, chủ sở hữu hoặc định dạng" placeholder="Tìm tên tài liệu, chủ sở hữu, định dạng…" /></div><div class="table-wrap"><table><thead><tr><th>TÀI LIỆU</th><th>NGƯỜI SỞ HỮU</th><th>DUNG LƯỢNG</th><th>TỶ TRỌNG</th><th>TRẠNG THÁI</th><th></th></tr></thead><tbody id="managedFiles"></tbody></table></div><div class="storage-list-footer"><span id="managedResultCount" class="muted"></span><button id="managedShowMore" class="secondary-btn hidden" type="button">Xem thêm</button></div></section></div>
+ <section id="managedDepartmentsPanel" class="panel table-panel hidden"><div class="panel-head"><div><h2>Dung lượng theo phòng ban</h2><p id="managedDepartmentNote">Gồm tài liệu hoạt động và thùng rác, theo phòng ban hiện tại của chủ sở hữu; tệp chia sẻ không tính thêm.</p></div></div><div class="table-wrap"><table><thead><tr><th>PHÒNG BAN</th><th>ĐÃ DÙNG</th></tr></thead><tbody id="managedDepartments"></tbody></table></div></section>
  <section id="managedAccountsPanel" class="panel table-panel hidden"><div class="panel-head"><div><h2>Dung lượng theo tài khoản</h2><p>Hạn mức từng tài khoản vẫn được kiểm tra riêng khi tải lên.</p></div></div><div class="table-wrap"><table><thead><tr><th>HỌ VÀ TÊN</th><th>QUYỀN</th><th>ĐÃ DÙNG</th><th>HẠN MỨC</th><th>MỨC SỬ DỤNG</th></tr></thead><tbody id="managedAccounts"></tbody></table></div></section>
  </div></div>
 <div id="documentsPage" class="page hidden">
@@ -271,6 +272,13 @@
                 <option value="">Tất cả phòng ban</option>
               </select>
             </div>
+            <div class="document-data-filters">
+              <label>Loại ngày<select id="documentDateField"><option value="created">Ngày tải lên</option><option value="updated">Ngày cập nhật</option></select></label>
+              <label>Từ ngày<input id="documentDateFrom" type="date" /></label><label>Đến ngày<input id="documentDateTo" type="date" /></label>
+              <button type="button" class="secondary-btn" id="clearDocumentDates">Bỏ lọc ngày</button>
+              <label class="duplicate-toggle"><input id="documentDuplicatesOnly" type="checkbox" /> Chỉ tài liệu trùng</label>
+              <button type="button" class="secondary-btn" id="openDuplicateCheck">Kiểm tra trùng lặp</button>
+            </div><p id="documentDataSummary" class="muted" role="status"></p>
             <div class="bulk-toolbar"><span id="documentSelectionCount">Đã chọn 0</span><button id="bulkDelete" class="danger-btn" disabled onclick="bulkDocuments('delete')">Chuyển vào thùng rác</button><button id="bulkShare" class="secondary-btn" disabled onclick="bulkDocuments('share')">Chia sẻ đã chọn</button><button id="bulkDownload" class="secondary-btn" disabled onclick="bulkDocuments('download')">Tải xuống đã chọn</button></div>
             <section class="panel table-panel">
               <div class="table-wrap">
@@ -735,12 +743,13 @@
 
     <div class="toast hidden" id="toast">✓ <span></span></div>
 
-<div id="workTaskCreateModal" class="modal-backdrop hidden"><div class="modal work-modal" role="dialog" aria-modal="true" aria-labelledby="workTaskCreateTitle"><div class="modal-head"><h2 id="workTaskCreateTitle">Giao công việc mới</h2><button type="button" class="close" id="closeWorkTaskCreate" aria-label="Đóng">×</button></div><form id="workTaskCreateForm"><div class="work-form-body"><label>Tên công việc<input id="workTaskTitle" required maxlength="255" placeholder="Ví dụ: Báo cáo tình hình sử dụng tài liệu" /></label><label>Yêu cầu<textarea id="workTaskDescription" required maxlength="2000" rows="4" placeholder="Nội dung, kết quả cần đạt, định dạng báo cáo..."></textarea></label><label>Người thực hiện<select id="workTaskAssignee" required></select></label><label>Hạn nộp<input id="workTaskDue" type="datetime-local" required /></label><p id="workTaskCreateError" class="work-error" role="alert"></p></div><div class="modal-actions"><button type="button" class="secondary-btn" id="cancelWorkTaskCreate">Hủy</button><button type="submit" class="primary-btn" id="confirmWorkTaskCreate">Giao việc</button></div></form></div></div>
+<div id="workTaskCreateModal" class="modal-backdrop hidden"><div class="modal work-modal" role="dialog" aria-modal="true" aria-labelledby="workTaskCreateTitle"><div class="modal-head"><h2 id="workTaskCreateTitle">Giao công việc mới</h2><button type="button" class="close" id="closeWorkTaskCreate" aria-label="Đóng">×</button></div><form id="workTaskCreateForm"><div class="work-form-body"><label>Tên công việc<input id="workTaskTitle" required maxlength="255" placeholder="Ví dụ: Báo cáo tình hình sử dụng tài liệu" /></label><label>Yêu cầu<textarea id="workTaskDescription" required maxlength="2000" rows="4" placeholder="Nội dung, kết quả cần đạt, định dạng báo cáo..."></textarea></label><label>Người thực hiện<select id="workTaskAssignee" required multiple size="6"></select></label><button type="button" class="secondary-btn" id="selectAllWorkAssignees">Chọn tất cả người nhận</button><label>Hạn nộp<input id="workTaskDue" type="datetime-local" required /></label><p id="workTaskCreateError" class="work-error" role="alert"></p></div><div class="modal-actions"><button type="button" class="secondary-btn" id="cancelWorkTaskCreate">Hủy</button><button type="submit" class="primary-btn" id="confirmWorkTaskCreate">Giao việc</button></div></form></div></div>
 <div id="workTaskDetailModal" class="modal-backdrop hidden"><div class="modal work-modal" role="dialog" aria-modal="true" aria-labelledby="workTaskDetailTitle"><div class="modal-head"><h2 id="workTaskDetailTitle">Chi tiết công việc</h2><button type="button" class="close" id="closeWorkTaskDetail" aria-label="Đóng">×</button></div><div class="work-form-body" id="workTaskDetailContent"></div></div></div>
 
+    <div id="duplicateModal" class="modal-backdrop hidden"><section class="modal work-modal" role="dialog" aria-modal="true" aria-labelledby="duplicateTitle"><div class="modal-head"><h2 id="duplicateTitle">Kiểm tra tài liệu trùng</h2><button class="close" type="button" id="closeDuplicates" aria-label="Đóng">×</button></div><div class="work-form-body"><p class="muted">So sánh nội dung tệp bằng SHA-256, kể cả khi khác tên. Mỗi lần quét tối đa 20 tệp cũ chưa được kiểm tra; không tự xóa hoặc gộp dữ liệu.</p><p id="duplicateSummary" role="status"></p><p id="duplicateError" class="work-error" role="alert"></p><div class="duplicate-selection-toolbar"><button type="button" class="secondary-btn" id="selectDuplicateCopies">Chọn bản trùng (giữ 1 bản/nhóm)</button><button type="button" class="secondary-btn" id="clearDuplicateSelection">Bỏ chọn</button><span id="duplicateSelectionCount" role="status">Đã chọn 0</span><button type="button" class="danger-btn" id="trashDuplicateSelection" disabled>Chuyển mục đã chọn vào thùng rác</button></div><p class="muted">Tệp đang gắn với báo cáo công việc được giữ lại. Bạn có thể tự chọn lại các bản muốn xóa; thao tác này chuyển tệp vào thùng rác.</p><div id="duplicateContent"></div></div><div class="modal-actions"><button class="primary-btn" id="scanDuplicates" type="button">Quét nội dung tệp chưa kiểm tra</button></div></section></div>
     <script src="js/cognito-config.js?v=20261115-all-pages"></script>
     <script src="js/cognito-auth.js?v=20261115-all-pages"></script>
-    <script src="js/app.js?v=20261116-browser-navigation"></script>
+    <script src="js/app.js?v=20261215-duplicate-actions"></script>
     <script src="js/list-pagination.js?v=20261116-collection-actions"></script>
     <script src="js/document-upload.js?v=20261115-all-pages"></script>
     <script src="js/document-pagination.js?v=20261115-all-pages"></script>
@@ -748,7 +757,8 @@
     <script src="js/folders.js?v=20261115-all-pages"></script>
     <script src="js/sent-shares.js?v=20261115-all-pages"></script>
     <script src="js/profile-extras.js?v=20261115-all-pages"></script>
-    <script src="js/storage-management.js?v=20261115-all-pages"></script>
-<script src="js/work-tasks.js?v=20261115-all-pages"></script>
+    <script src="js/storage-management.js?v=20261215-department-storage"></script>
+<script src="js/work-tasks.js?v=20261215-duplicate-actions"></script>
+<script src="js/document-data.js?v=20261215-duplicate-actions"></script>
   </body>
 </html>

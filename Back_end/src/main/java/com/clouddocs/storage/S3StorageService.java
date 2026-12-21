@@ -37,6 +37,14 @@ public class S3StorageService {
         s3Client.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType("application/octet-stream").contentLength(size).build(),software.amazon.awssdk.core.sync.RequestBody.fromInputStream(input,size));
     }
 
+    public String contentHash(String bucket, String key) {
+        try (var input = s3Client.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+            return com.clouddocs.document.FileFingerprint.sha256(input);
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException("Không đọc được tệp S3 để kiểm tra trùng", ex);
+        }
+    }
+
     public PresignedResult createUploadUrl(
             String bucket, String key, String contentType, long contentLength) {
         // Sign the reserved size, but keep Content-Type unsigned as in the working upload flow.

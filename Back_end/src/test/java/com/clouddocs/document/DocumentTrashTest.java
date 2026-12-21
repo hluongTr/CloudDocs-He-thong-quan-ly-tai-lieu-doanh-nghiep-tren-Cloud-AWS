@@ -106,4 +106,21 @@ class DocumentTrashTest {
         assertThrows(IllegalStateException.class,()->guarded.createUploadUrl(9L,owner.getUsername()));
         assertEquals("ACTIVE",doc.getStatus());verifyNoInteractions(s3,local,audit);
     }
+    @Test void duplicateCleanupKeepsTaskReportWhileCopyMovesToTrashAndCanBeRestored() {
+        String hash="a".repeat(64);doc.setContentHash(hash);
+        Document copy=new Document();ReflectionTestUtils.setField(copy,"id",10L);copy.setOwnerId(1L);copy.setTitle("Copy.pdf");copy.setFileName("Copy.pdf");copy.setContentHash(hash);copy.setFileSize(50L);copy.setS3Key("documents/copy");ReflectionTestUtils.setField(copy,"updatedAt",Instant.now());
+        when(documents.findForUpdate(10L)).thenReturn(Optional.of(copy));when(documents.findByOwnerId(1L)).thenReturn(List.of(doc,copy));
+        when(users.findAllById(any())).thenReturn(List.of(owner));when(permissions.isOwner(copy,owner.getUsername())).thenReturn(true);
+        when(permissions.inLibrary(any(),eq(owner))).thenReturn(true);when(permissions.canView(any(),eq(owner.getUsername()),eq(false))).thenReturn(true);
+        var tasks=mock(com.clouddocs.work.WorkTaskRepository.class);when(tasks.findReportDocumentIds(any())).thenReturn(List.of(9L));when(tasks.existsByReportDocumentId(9L)).thenReturn(true);
+        ReflectionTestUtils.setField(service,"workTasks",tasks);
+        var duplicates=new DocumentDuplicateService(documents,users,permissions,mock(DocumentFingerprintService.class),tasks);
+        var item=new DuplicateTrashItemService(documents,users,tasks,service);
+        var batch=new DocumentDuplicateTrashService(duplicates,item);
+        var result=batch.trash(new DocumentDuplicateTrashService.Request(List.of(new DocumentDuplicateTrashService.Selection(9L,hash),new DocumentDuplicateTrashService.Selection(10L,hash))),owner.getUsername());
+        assertEquals(List.of(10L),result.trashedIds());assertEquals(9L,result.failures().getFirst().id());assertTrue(doc.isAvailable());assertTrue(copy.isTrashed());assertTrue(result.duplicates().groups().isEmpty());
+        assertEquals(List.of(10L),service.findTrash(owner.getUsername()).stream().map(DocumentDtos.DocumentResponse::id).toList());
+        service.restore(10L,owner.getUsername());assertEquals(1,duplicates.list(owner.getUsername()).groups().size());assertTrue(doc.isAvailable());
+        verifyNoInteractions(s3,local);verify(documents,never()).delete(any(Document.class));verify(tasks,never()).delete(any());verify(tasks,never()).save(any());
+    }
 }

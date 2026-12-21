@@ -2,11 +2,11 @@
 const managedStorage={data:null,sequence:0,limit:50};
 function storagePercent(bytes,total){return total>0?(bytes/total*100).toLocaleString(currentSettings.language==='en'?'en-US':'vi-VN',{maximumFractionDigits:2})+'%':'0%';}
 window.resetStorageManagement=function(){managedStorage.sequence++;managedStorage.data=null;managedStorage.limit=50;
- for(const id of ['managedFiles','managedAccounts','managedLegend'])document.getElementById(id).replaceChildren();
+ for(const id of ['managedFiles','managedAccounts','managedLegend','managedDepartments'])document.getElementById(id).replaceChildren();
  for(const id of ['managedUsage','managedRemaining','managedTrash','managedDonutTotal'])document.getElementById(id).textContent='—';
  document.getElementById('managedDonut').style.background='#dce1e9';document.getElementById('managedProgress').style.width='0%';
  document.getElementById('managedFileSearch').value='';document.getElementById('storageManagementError').textContent='';
- document.getElementById('managedAccountsPanel').classList.add('hidden');
+ document.getElementById('managedAccountsPanel').classList.add('hidden');document.getElementById('managedDepartmentsPanel').classList.add('hidden');
 };
 function renderManagedFiles(){const data=managedStorage.data;if(!data)return;
  const q=document.getElementById('managedFileSearch').value.trim().toLocaleLowerCase();
@@ -37,6 +37,9 @@ function renderStorageManagement(data){managedStorage.data=data;const u=data.usa
  document.getElementById('managedAccounting').textContent=notes.join(' ');
  document.getElementById('managedAccountsPanel').classList.toggle('hidden',!system);
  document.getElementById('managedAccounts').innerHTML=(data.accounts||[]).map(a=>'<tr><td data-no-translate>'+escapeHtml(a.displayName)+'</td><td>'+escapeHtml(a.role)+'</td><td>'+formatStorageBytes(a.usedBytes)+'</td><td>'+formatStorageBytes(a.limitBytes)+'</td><td>'+storagePercent(a.usedBytes,a.limitBytes)+'</td></tr>').join('');
+ const departmentRows=data.departments||[];
+ document.getElementById('managedDepartmentsPanel').classList.toggle('hidden',!departmentRows.length);
+ document.getElementById('managedDepartments').innerHTML=departmentRows.map(d=>'<tr><td data-no-translate>'+escapeHtml(d.department)+'</td><td>'+(d.missingSizeCount?'≥ ':'')+formatStorageBytes(d.usedBytes)+(d.missingSizeCount?'<small class="managed-filename">'+d.missingSizeCount+' tài liệu thiếu kích thước</small>':'')+'</td></tr>').join('');
  renderManagedFiles();
 }
 window.loadStorageManagement=async function(){const token=getToken(),sequence=++managedStorage.sequence;

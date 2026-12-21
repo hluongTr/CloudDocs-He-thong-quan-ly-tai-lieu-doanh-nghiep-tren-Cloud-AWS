@@ -10,7 +10,7 @@ import static org.mockito.Mockito.*;
 class StorageManagementServiceTest {
  final UserRepository users=mock(UserRepository.class);final DocumentRepository docs=mock(DocumentRepository.class);
  final StorageQuotaService quotas=new StorageQuotaService(docs,users,1000,10000,100);
- final StorageManagementService service=new StorageManagementService(users,docs,quotas);
+ final StorageManagementService service=new StorageManagementService(users,docs,quotas,mock(DepartmentStorageService.class));
  User admin,user;Document small,large,trash,purged,unknown;
  User account(long id,String role){User u=new User();ReflectionTestUtils.setField(u,"id",id);u.setUsername("u"+id);u.setFullName("Name "+id);u.setRole(role);u.setStatus("ACTIVE");when(users.findByUsernameIgnoreCase(u.getUsername())).thenReturn(Optional.of(u));return u;}
  Document file(long id,long owner,Long size,String status){Document d=new Document();ReflectionTestUtils.setField(d,"id",id);d.setTitle("File "+id);d.setFileName("file.txt");d.setFileType("TXT");d.setOwnerId(owner);d.setStatus(status);d.setFileSize(size);return d;}

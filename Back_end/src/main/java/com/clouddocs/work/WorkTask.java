@@ -7,6 +7,7 @@ import java.time.Instant;
 @Entity @Table(name="work_tasks")
 public class WorkTask {
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) Long id;
+    @Column(name="group_key",length=36) String groupKey;
     @Column(nullable=false,length=255) String title;
     @Column(nullable=false,length=2000) String description;
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="assigned_by",nullable=false) User assignedBy;

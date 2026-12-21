@@ -235,3 +235,36 @@ The repository does not include CI/CD or complete automated EC2/RDS/Cognito prov
 | Upload 413 | Proxy/backend limits and multipart overhead. |
 | Manager cannot assign | Assigned department and active USER recipient in that department. |
 | Stale running version | Hard-refresh frontend; rebuild and restart Java. |
+
+
+## Department storage, dates and duplicate content
+
+**Manage storage → Storage by department** shows only Department and Used, with no department quota. ADMIN sees all departments (including empty ones); an assigned MANAGER sees only their own department. USER and unassigned managers receive no department storage aggregates. Accounting follows the current owner, not an arbitrary document label or recipients of a share. Each non-purged document is counted once, including trash and declared upload allocations. Moving an owner to a new department moves their usage. Unassigned/missing owners appear in a separate ADMIN-only bucket. Missing sizes produce an explicit lower bound. These aggregates do not grant additional file access.
+
+In Documents, filter by upload/modification date using inclusive calendar days in `Asia/Ho_Chi_Minh`. Date or duplicate-only filters search all authorized documents including nested folders; clear filters to resume folder browsing.
+
+Duplicate inspection compares SHA-256 of exact bytes regardless of filename. New uploads/replacements store hashes; legacy files remain explicitly unverified until scanned, at most 20 unchecked files per request. Failed reads remain unverified. Hash caching does not change document modification dates. USER inspects owned files; MANAGER inspects authorized library/department files; ADMIN inspects the system.
+
+**Select duplicate copies (keep one per group)** keeps the smallest ID by default, preferring a protected/non-deletable file when present. Users can adjust individual eligible selections. Confirmed bulk deletion moves selected files into trash, retaining recoverable metadata and S3 objects. Only owners or ADMIN can delete; all files linked to any task report, including reports returned for revision, are protected in duplicate cleanup. The backend rechecks current ownership, state, content hash and task links while holding the document lock. Changed files or newly linked reports are retained with per-item errors. Tasks and report references are never deleted or reassigned by this feature. Each item commits independently and results identify exact successes/failures.
+
+The duplicate list, library, storage summaries and tasks refresh after deletion. Trashed files leave duplicate results and can be restored. Trash still consumes storage; permanent deletion releases its allocation. Inspection never automatically merges or deletes files and does not detect semantic similarity.
+
+`GET /api/storage/management` returns role-scoped `departments` with `department`, `usedBytes`, `documentCount`, `missingSizeCount`, without department limits. `GET /api/document-data?from=2026-12-01&to=2026-12-31&dateField=created` supports date filters (`updated` for modification date), `q` and `type`. `GET /api/document-data/duplicates` reads known hashes; `POST /api/document-data/duplicates/scan` explicitly reads unchecked files. Entries include `canTrash` and `blockedReason`.
+
+`POST /api/document-data/duplicates/trash` accepts `{ "items": [{ "id": 12, "hash": "<64-character lowercase SHA-256 hex>" }] }`, at most 200 distinct IDs, and returns `trashedIds`, `failures` and refreshed `duplicates`. Opening the dialog does not select or delete anything.
+
+## Multiple recipients for one job
+
+The task creation form supports multiple recipients and selecting all eligible people. ADMIN can assign active USER/MANAGER accounts; MANAGER can assign active USER accounts in their department. All 1–100 distinct recipients are validated before any assignment is saved; the batch is transactional.
+
+`POST /api/work-tasks/batch`:
+
+```json
+{"title":"Monthly report","description":"Summarize results","assigneeIds":[2,3],"dueAt":"2027-01-01T10:00:00Z"}
+```
+
+A shared `groupKey` renders one job row, backed by independently versioned assignments with individual progress, reports, notifications and reviews. Open details to inspect and review each recipient. Recipients can only view/update their own assignments; only the creator can review/delete them. Group deletion processes individual assignments and retains failed deletions for retry. Existing single-recipient tasks and API remain supported.
+
+**Upgrade:** back up and inspect the intended schema, apply [migration 09](Back_end/db/migration/09_APPLY_document_data_and_task_groups.sql) once after migration 08, then build/restart the backend and hard-refresh the frontend. It adds `documents.content_hash`, `work_tasks.group_key` and indexes without recreating existing data. Spring does not apply this script automatically; `ddl-auto=validate` requires the migration before starting the new backend.
+
+The department-storage and duplicate-trash revision adds no new schema. If migration 09 was already applied for the previous version, do not run it again.

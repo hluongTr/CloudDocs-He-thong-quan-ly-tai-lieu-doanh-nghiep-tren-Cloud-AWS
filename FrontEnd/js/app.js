@@ -492,6 +492,9 @@ function normalize(d) {
     owner: d.owner || "—",
     dept: d.department || "—",
     updated: d.updatedAt,
+    created: d.createdAt,
+    contentHash: d.contentHash || null,
+    ownerDepartment: d.ownerDepartment || d.department || "Chưa cập nhật",
     size: formatSize(d.fileSize),
     sizeBytes: d.fileSize == null ? null : Number(d.fileSize),
     status: (d.status || "ACTIVE").toLowerCase(),
@@ -546,7 +549,7 @@ function row(d, full = false, selectable = full, context = "documents") {
   return `<tr data-id="${d.id}">
     ${selectable ? `<td><input type="checkbox" class="document-select" ${!(canDownload||canShare)?'disabled title="Không có quyền xóa tài liệu này"':''} aria-label="Chọn tài liệu ${escapeHtml(d.name)}" data-document-id="${d.id}" ${selectedDocumentIds.has(Number(d.id)) ? "checked" : ""} onchange="selectDocument(${d.id},this.checked)"></td>` : ""}
     <td><div class="file-cell">${fileIcon(d.type)}<span data-no-translate>${escapeHtml(d.name)}</span></div></td>
-    <td>${ownerCell(d)}</td><td data-no-translate>${escapeHtml(d.dept)}</td><td>${escapeHtml(formatUpdated(d.updated))}</td><td>${escapeHtml(d.size)}</td>
+    <td>${ownerCell(d)}</td><td data-no-translate>${escapeHtml(context === "documents" ? (window.documentDepartmentValue?.(d) || d.dept) : d.dept)}</td><td>${escapeHtml(formatUpdated(d.updated))}</td><td>${escapeHtml(d.size)}</td>
     <td><div class="table-actions">${actions.join("")}</div></td>
   </tr>`;
 }
@@ -597,6 +600,7 @@ function showAuth() {
   document.getElementById("uploadDescription").value = "";
   currentUser = null; docs = []; currentCollection = []; favoriteIds.clear(); notifications = [];
   window.resetFolders?.();
+  window.resetDocumentData?.();
   window.resetDocumentSort?.();
   window.resetDocumentPagination?.();
   window.resetPagedLists?.();
@@ -965,9 +969,10 @@ async function loadDepartments() {
 async function loadDocuments() {
   const sessionToken = getToken();
   selectedDocumentIds.clear();
+  window.configureDocumentData?.();
   try {
     const [data] = await Promise.all([
-      api("/documents"),
+      api(window.documentDataEndpoint?.() || "/documents"),
       window.loadFolders?.(),
       loadDepartments(),
       loadFavoriteIds(),
@@ -975,6 +980,8 @@ async function loadDocuments() {
     ]);
     if (sessionToken !== getToken()) return;
     docs = Array.isArray(data) ? data.map(normalize) : [];
+    await window.syncDocumentData?.();
+    if (sessionToken !== getToken()) return;
     selectedDocumentIds = new Set([...selectedDocumentIds].filter(id => docs.some(d => Number(d.id) === id)));
     renderTables();
     filterDocs();
@@ -2033,16 +2040,18 @@ function filterDocs() {
     type = typeFilter.value,
     department = departmentFilter?.value || "";
   window.renderFolders?.();
-  let filtered = docs.filter(libraryDocument).filter(d => !window.documentInCurrentFolder || window.documentInCurrentFolder(d, q)).filter(
+  const advanced = window.documentDataActive?.() || false;
+  let filtered = docs.filter(libraryDocument).filter(d => window.documentDataMatches?.(d) !== false).filter(d => !window.documentInCurrentFolder || window.documentInCurrentFolder(d, q || (advanced ? 'filter' : ''))).filter(
     (d) =>
       (!q || `${d.name} ${d.owner} ${d.dept}`.toLowerCase().includes(q)) &&
       (!type || d.type === type) &&
-      (!department || d.dept.localeCompare(department, "vi", { sensitivity: "accent" }) === 0),
+      (!department || (window.documentDepartmentValue?.(d) || d.dept).localeCompare(department, "vi", { sensitivity: "accent" }) === 0),
   );
   filtered = window.sortDocumentItems?.(filtered) || filtered;
-  const folderItems = window.folderTableRows?.(q, department, true) || [];
+  window.documentDataSummary?.(filtered);
+  const folderItems = advanced ? [] : (window.folderTableRows?.(q, department, true) || []);
   const combined = [...folderItems.map(html => ({html})), ...filtered.map(document => ({document}))];
-  const scope = JSON.stringify([q,type,department,window.getCurrentFolderId?.(),window.documentSortKey?.()]);
+  const scope = JSON.stringify([q,type,department,window.getCurrentFolderId?.(),window.documentSortKey?.(),document.getElementById('documentDateFrom')?.value,document.getElementById('documentDateTo')?.value,document.getElementById('documentDateField')?.value,document.getElementById('documentScope')?.value,document.getElementById('documentDuplicatesOnly')?.checked]);
   const pageRows = window.paginateDocumentRows?.(combined, scope) || combined;
   const visibleIds = new Set(pageRows.filter(item=>item.document).map(item=>Number(item.document.id)));
   selectedDocumentIds = new Set([...selectedDocumentIds].filter(id => visibleIds.has(id)));
